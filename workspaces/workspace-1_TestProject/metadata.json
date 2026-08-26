@@ -1,8 +1,0 @@
-{
-  "id" : 1,
-  "projectName" : "TestProject",
-  "techStack" : null,
-  "location" : "workspaces\workspace-1_TestProject",
-  "description" : "Test workspace for agent testing",
-  "status" : true
-}
