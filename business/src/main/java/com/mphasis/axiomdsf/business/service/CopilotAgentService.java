@@ -336,18 +336,6 @@ public class CopilotAgentService {
             command.add("--add-dir");
             command.add(wsAbsolute.toString());
         }
-        if (model != null && !model.isBlank()) {
-            command.add("--model");
-            command.add(model.trim());
-        }
-        // Add only .github dir(for agent resolution — avoids scanning 37K+ project files)
-        // and workspace dir (for file read/write) to the allowed directory list.
-        Path githubDir = projectRoot.resolve(".github");
-        command.add("--add-dir");
-        command.add(githubDir.toString());
-        command.add("--add-dir");
-        command.add(wsAbsolute.toString());
-
         logger.info("Copilot command (resolved): {} --agent {} -p {} --add-dir {} --add-dir {}",
             copilotCommand, agentName, promptFilePath.toString(), githubDir, wsAbsolute);
 
