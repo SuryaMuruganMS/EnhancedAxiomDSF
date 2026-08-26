@@ -24,6 +24,7 @@ dist/
 # Runtime and workspace-generated artifacts
 data/*.db-shm
 data/*.db-wal
+workspaces/workspace-*/
 workspaces/*/logs/
 workspaces/*/events/
 workspaces/*/orchestrator/
