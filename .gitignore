@@ -1,0 +1,28 @@
+# Maven build output
+target/
+*/target/
+
+# Local Maven distribution
+apache-maven-*/
+
+# Frontend dependencies and generated output
+node_modules/
+*/node_modules/
+.angular/
+*/.angular/
+dist/
+*/dist/
+*.log
+
+# IDE and local machine files
+.idea/
+*.iml
+.classpath
+.project
+.settings/
+
+# Runtime and workspace-generated artifacts
+workspaces/*/logs/
+workspaces/*/events/
+workspaces/*/orchestrator/
+workspaces/*/requirements/

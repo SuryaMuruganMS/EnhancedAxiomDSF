@@ -1,0 +1,8 @@
+{
+  "id" : 2,
+  "projectName" : "CI_Test",
+  "techStack" : null,
+  "location" : "workspaces\workspace-2_CI_Test",
+  "description" : "Recreate workspace for agent tests",
+  "status" : true
+}

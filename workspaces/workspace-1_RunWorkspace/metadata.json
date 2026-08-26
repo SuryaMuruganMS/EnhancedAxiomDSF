@@ -1,0 +1,8 @@
+{
+  "id" : 1,
+  "projectName" : "RunWorkspace",
+  "techStack" : null,
+  "location" : "workspaces\workspace-1_RunWorkspace",
+  "description" : "Workspace for agent pipeline testing after restart",
+  "status" : true
+}
