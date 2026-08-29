@@ -36,6 +36,15 @@ public class FileStorageService {
     private static final Logger logger = LoggerFactory.getLogger(FileStorageService.class);
     private static final String WORKSPACES_ROOT = "workspaces";
 
+    /**
+     * Workspace files are scoped to the operator, mirroring the per-operator
+     * database. Without this two operators would write agent artifacts into the
+     * same workspace-1_X folder and silently overwrite each other.
+     */
+    private static String workspacesRoot() {
+        return WORKSPACES_ROOT + "/" + com.mphasis.axiomdsf.persistence.tenancy.UserContext.get();
+    }
+
     private final AgentPipelineProperties pipelineProperties;
     private final UserStoryPersistencePort userStoryPort;
     private final RequirementPersistencePort requirementPort;
@@ -128,7 +137,7 @@ public class FileStorageService {
     }
 
     public Path getWorkspaceDir(Workspace workspace) {
-        return Paths.get(WORKSPACES_ROOT,
+        return Paths.get(workspacesRoot(),
                 "workspace-" + workspace.getId() + "_" + workspace.getProjectName());
     }
 

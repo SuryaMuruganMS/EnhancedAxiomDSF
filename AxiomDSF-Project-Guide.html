@@ -49,9 +49,9 @@
 <div class="toc">
 <h2 style="margin-top:0; border:none;">Table of Contents</h2>
 <ol>
-  <li><a href="#sec1">GitHub Copilot &amp; GitHub CLI Configuration</a></li>
+  <li><a href="#sec1">Claude Code CLI Configuration</a></li>
   <li><a href="#sec2">Creating a Custom Agent</a></li>
-  <li><a href="#sec3">Invoking GitHub CLI Directly from Code</a></li>
+  <li><a href="#sec3">Invoking the Claude CLI Directly from Code</a></li>
   <li><a href="#sec4">Axiom DSF — Core Idea &amp; Architecture</a></li>
   <li><a href="#sec5">Design Patterns</a></li>
   <li><a href="#sec6">Agents in the System</a></li>
@@ -67,51 +67,52 @@
 </div>
 
 <!-- ============================================================ -->
-<!-- 1. GITHUB COPILOT -->
+<!-- 1. CLAUDE CODE CLI -->
 <!-- ============================================================ -->
-<h2 id="sec1">1. GitHub Copilot &amp; GitHub CLI Configuration</h2>
+<h2 id="sec1">1. Claude Code CLI Configuration</h2>
 
-<h3>What is GitHub Copilot CLI?</h3>
+<h3>What is the Claude Code CLI?</h3>
 <p>
-GitHub Copilot is an AI-powered coding assistant. In AxiomDSF we use the <strong>Copilot CLI extension</strong>
-(<code>@github/copilot-cli</code>) to run AI agents from the command line. Each agent receives a structured
-markdown prompt and returns structured output — no IDE needed.
+Claude Code is the agentic coding tool from Anthropic. In AxiomDSF we use the <strong>Claude Code CLI</strong>
+(<code>@anthropic-ai/claude-code</code>) in headless <em>print mode</em> (<code>-p</code>) to run AI agents
+from the command line. Each agent receives a structured markdown prompt and returns structured output — no IDE needed.
 </p>
 
 <h3>Prerequisites</h3>
 <ul>
-  <li><strong>Node.js &ge; 18</strong> — required for the Copilot CLI npm package.</li>
-  <li><strong>GitHub CLI (<code>gh</code>)</strong> — install from <code>https://cli.github.com</code>.</li>
-  <li><strong>Copilot CLI extension</strong> — installed via <code>gh extension install github/gh-copilot</code>.</li>
-  <li>A GitHub account with an active <strong>Copilot license</strong> (Individual, Business, or Enterprise).</li>
+  <li><strong>Node.js &ge; 18</strong> — required for the Claude Code npm package.</li>
+  <li><strong>Claude Code CLI</strong> — installed via <code>npm install -g @anthropic-ai/claude-code</code>.</li>
+  <li>A <strong>Claude account</strong> (Pro/Max subscription) or an <strong>Anthropic API key</strong> for authentication.</li>
 </ul>
 
 <h3>Installation &amp; Login</h3>
 <pre>
-# Install GitHub CLI (Windows - winget)
-winget install --id GitHub.cli
+# Install the Claude Code CLI
+npm install -g @anthropic-ai/claude-code
 
-# Authenticate
-gh auth login          # Follow the browser-based OAuth flow
+# Authenticate (browser-based OAuth flow)
+claude login
 
-# Install the Copilot extension
-gh extension install github/gh-copilot
+# ...or authenticate with an API key instead
+setx ANTHROPIC_API_KEY "sk-ant-..."
 
 # Verify
-gh copilot --version
+claude --version
 </pre>
 
 <h3>Configuration Used in AxiomDSF</h3>
-<p>The backend knows the absolute path to the Copilot CLI binary. This is set in
+<p>The backend knows the absolute path to the Claude Code CLI binary. This is set in
 <code>config/src/main/resources/application.yaml</code>:</p>
 <pre>
 agent:
   execution:
-    provider: copilot-cli
-    copilot-command: C:\Users\&lt;your-user&gt;\AppData\Roaming\npm\copilot.cmd
+    provider: claude-cli
+    claude-command: C:\Users\&lt;your-user&gt;\AppData\Roaming\npm\claude.cmd
     timeout-minutes: 60
+    permission-mode: bypassPermissions
+    model: claude-sonnet-5
 </pre>
-<div class="tip"><strong>Tip:</strong> Update <code>copilot-command</code> to match your local npm global path. Run <code>where copilot</code> or <code>npm root -g</code> to find it.</div>
+<div class="tip"><strong>Tip:</strong> Update <code>claude-command</code> to match your local npm global path. Run <code>where claude</code> or <code>npm root -g</code> to find it. A bare <code>claude</code> also works when it is on the PATH. <code>permission-mode: bypassPermissions</code> is required because agents run unattended and must write their output files without an interactive prompt.</div>
 
 <!-- ============================================================ -->
 <!-- 2. CREATING A CUSTOM AGENT -->
@@ -120,8 +121,8 @@ agent:
 
 <h3>Agent Definition Files</h3>
 <p>
-Every agent is defined as a <strong>Markdown file</strong> inside <code>.github/agents/</code>.
-The file name follows the pattern <code>&lt;AgentName&gt;.agent.md</code>.
+Every agent is defined as a <strong>Claude Code subagent file</strong> inside <code>.claude/agents/</code>.
+The file name follows the pattern <code>&lt;AgentName&gt;.md</code> and must match the <code>name:</code> in its frontmatter.
 </p>
 
 <h3>File Structure (AIM Model)</h3>
@@ -130,8 +131,7 @@ The file name follows the pattern <code>&lt;AgentName&gt;.agent.md</code>.
 ---
 name: MyNewAgent
 description: Brief role description
-tools:
-  - view
+tools: Read, Write, Edit, Glob, Grep
 ---
 
 &gt; OUTPUT DISCIPLINE: ONLY structured markdown. NO thinking, NO narration.
@@ -162,12 +162,12 @@ Describe the deliverables and output format.
 
 <h3>Step-by-Step: Adding a New Agent</h3>
 <ol>
-  <li>Create <code>.github/agents/MyNewAgent.agent.md</code> using the AIM template above.</li>
+  <li>Create <code>.claude/agents/MyNewAgent.md</code> using the AIM template above.</li>
   <li>Register the agent in <code>config/src/main/resources/application.yaml</code> under <code>agent.pipeline.agents</code>:
 <pre>
 - agentType: MY_NEW_AGENT
   agentName: MyNewAgent
-  agentFilePath: MyNewAgent.agent.md
+  agentFilePath: MyNewAgent.md
   outputDirectory: mynewagent/
   nextAgent: &lt;NextAgentName or null&gt;
   executionOrder: 11
@@ -198,27 +198,27 @@ Describe the deliverables and output format.
 <!-- ============================================================ -->
 <h2 id="sec3">3. Invoking GitHub CLI Directly from Code</h2>
 
-<h3>How AxiomDSF Calls Copilot</h3>
+<h3>How AxiomDSF Calls Claude</h3>
 <p>
-The class <code>CopilotAgentService.java</code> (in the <code>business</code> module) launches Copilot as an
+The class <code>ClaudeAgentService.java</code> (in the <code>business</code> module) launches Claude Code as an
 <strong>OS process</strong> via Java's <code>ProcessBuilder</code>.
 </p>
 
 <h4>The Command Constructed</h4>
 <pre>
-copilot.cmd --agent {AgentName}
-            -p "{combined prompt text}"
-            --allow-all
-            --no-ask-user
-            --output-format text
-            --add-dir .github
-            --add-dir {workspace-directory}
+claude -p "{prompt naming the agent definition and task file}"
+       --permission-mode bypassPermissions
+       --output-format text
+       --model {configured model}
+       --add-dir .claude
+       --add-dir {workspace-directory}
 </pre>
+<div class="tip"><strong>Note:</strong> Claude Code has no <code>--agent</code> flag. The persona is applied by pointing the model at its definition file (<code>.claude/agents/{AgentName}.md</code>) inside the prompt, and <code>--add-dir .claude</code> makes that directory readable.</div>
 
-<h4>Execution Flow Inside <code>CopilotAgentService</code></h4>
+<h4>Execution Flow Inside <code>ClaudeAgentService</code></h4>
 <ol>
   <li><strong>Prompt Preparation</strong> — A combined <code>_Prompt.md</code> file is created containing agent name, project context, output file reference, detailed instructions, and full input content.</li>
-  <li><strong>Process Launch</strong> — <code>ProcessBuilder</code> starts <code>copilot.cmd</code> with the arguments above. Working directory is set to the workspace root. Stderr is redirected to stdout. Stdin is redirected to NUL (EOF).</li>
+  <li><strong>Process Launch</strong> — <code>ProcessBuilder</code> starts <code>claude</code> with the arguments above. Working directory is set to the workspace root. Stderr is redirected to stdout. Stdin is redirected to NUL (EOF).</li>
   <li><strong>Monitoring</strong> — A background thread reads stdout to prevent pipe buffer blocking. The main thread waits with a configurable timeout (default 60 minutes).</li>
   <li><strong>Output Collection</strong> — Preferred: read from the output file the agent was instructed to write. Fallback: use captured stdout.</li>
   <li><strong>Sanitisation</strong> — CLI noise is stripped using regex patterns (tool-use bullets, session stats, narration lines). Clean markdown is written back to the output file.</li>
@@ -239,7 +239,7 @@ Narration patterns truncated at:
 "I need to write", "Let me create", "$outputPath", "## Write the file"
 </pre>
 
-<div class="tip"><strong>Tip:</strong> If you need to debug agent invocation, look at the <code>_Prompt.md</code> file generated inside each agent's output directory — it contains the exact prompt sent to Copilot.</div>
+<div class="tip"><strong>Tip:</strong> If you need to debug agent invocation, look at the <code>_Prompt.md</code> file generated inside each agent's output directory — it contains the exact task instructions and input handed to Claude.</div>
 
 <!-- ============================================================ -->
 <!-- 4. AXIOM DSF -->
@@ -260,7 +260,7 @@ documents, user stories, test cases, implementation code, code analysis, and a s
 │                        AxiomDSF System                          │
 │                                                                 │
 │  ┌──────────┐   ┌──────────────┐   ┌────────────────────────┐  │
-│  │ Angular  │   │  Spring Boot │   │   GitHub Copilot CLI   │  │
+│  │ Angular  │   │  Spring Boot │   │    Claude Code CLI     │  │
 │  │ Frontend │──▶│  REST API    │──▶│   (10 AI Agents)       │  │
 │  │ (Port    │   │  (Port 8080) │   │                        │  │
 │  │  4200)   │   │              │   └────────────────────────┘  │
@@ -286,7 +286,7 @@ documents, user stories, test cases, implementation code, code analysis, and a s
   <tr><td>Database</td><td>SQLite 3.45 with Hibernate Community Dialects (WAL mode, pool size 1)</td></tr>
   <tr><td>API Documentation</td><td>SpringDoc OpenAPI / Swagger UI 2.5.0</td></tr>
   <tr><td>Frontend</td><td>Angular 17, Angular Material, TypeScript 5.2, RxJS 7</td></tr>
-  <tr><td>AI Integration</td><td>GitHub Copilot CLI (process-based invocation)</td></tr>
+  <tr><td>AI Integration</td><td>Claude Code CLI (process-based invocation)</td></tr>
   <tr><td>External Services</td><td>Azure DevOps REST API (branches, wikis, work items)</td></tr>
   <tr><td>CLI</td><td>Standalone Java JAR (JARs-with-dependencies)</td></tr>
   <tr><td>Async Execution</td><td>ThreadPoolTaskExecutor (4–8 core threads)</td></tr>
@@ -490,7 +490,7 @@ REQ ──▶ HLS ──▶ HLD ──▶ UserStory ──▶ TRReview ──▶
   <tr><td><code>advanceToNextAgent()</code></td><td>Called after an agent's output is approved. Loads the selected agents list, finds the next one in sequence, and kicks off orchestration for it.</td></tr>
   <tr><td><code>reworkAgent()</code></td><td>Re-runs an agent with user feedback. Deletes old output, prepares a new input with rework comments, transitions state from REWORK → IN_PROGRESS.</td></tr>
   <tr><td><code>initiateAgent()</code></td><td>Creates the Workflow DB record and invokes the agent asynchronously via the thread pool executor.</td></tr>
-  <tr><td><code>invokeAgentInBackground()</code></td><td>Background thread that calls <code>CopilotAgentService</code>, transitions IN_PROGRESS → IN_REVIEW on success, and handles UserStory output parsing.</td></tr>
+  <tr><td><code>invokeAgentInBackground()</code></td><td>Background thread that calls <code>ClaudeAgentService</code>, transitions IN_PROGRESS → IN_REVIEW on success, and handles UserStory output parsing.</td></tr>
   <tr><td><code>processUserStoryOutput()</code></td><td>Special logic for Agent 4 — parses the combined output into individual <code>US-*.md</code> files, saves them to the database, and creates Azure DevOps work items.</td></tr>
 </table>
 
@@ -587,7 +587,7 @@ WorkflowService (implements WorkflowUseCase)
     ├──▶ AzureDevOpsIntegrationService             [Create branches, wiki]
     │       └──▶ AzureDevOpsMcpService             [REST calls to Azure]
     ├──▶ OrchestratorService.startOrchestration()
-    │       ├──▶ CopilotAgentService.invokeAgent() [Process: copilot.cmd]
+    │       ├──▶ ClaudeAgentService.invokeAgent() [Process: claude]
     │       ├──▶ FileStorageService                [Read/write agent files]
     │       └──▶ EventService.publishEvent()       [Audit logging]
     └──▶ FileStorageService.saveRequirement()
@@ -650,7 +650,7 @@ Workflow fields:
 <p>
 The CLI (<code>CommandLineInterface</code> module) is a standalone Java application that provides a
 <strong>REPL (Read-Eval-Print Loop)</strong> for orchestrating the entire SDLC pipeline from a terminal.
-It communicates with the Spring Boot backend via REST API and can also invoke Copilot directly.
+It communicates with the Spring Boot backend via REST API and can also invoke Claude directly.
 </p>
 
 <h3>Key Classes</h3>
@@ -659,7 +659,7 @@ It communicates with the Spring Boot backend via REST API and can also invoke Co
   <tr><td><code>AxiomDsfCli</code></td><td>Main entry point. Displays banner, starts the <code>pipeline&gt;</code> prompt, and loops reading commands.</td></tr>
   <tr><td><code>CommandRouter</code></td><td>Parses the first word of input and routes to the correct handler: <code>workspace</code>, <code>workflow</code>, <code>help</code>, <code>exit</code>.</td></tr>
   <tr><td><code>WorkspaceCommandHandler</code></td><td>Handles <code>workspace create</code>, <code>workspace list</code>, <code>workspace get</code>. Creates workspace directories, syncs to backend API.</td></tr>
-  <tr><td><code>WorkflowCommandHandler</code></td><td>Handles <code>workflow start</code>, <code>workflow status</code>, <code>workflow approve</code>, <code>workflow output</code>, <code>workflow run-agent</code>, <code>workflow pick-story</code>, <code>workflow approve-story</code>, <code>workflow story-status</code>. Invokes Copilot directly and polls for output.</td></tr>
+  <tr><td><code>WorkflowCommandHandler</code></td><td>Handles <code>workflow start</code>, <code>workflow status</code>, <code>workflow approve</code>, <code>workflow output</code>, <code>workflow run-agent</code>, <code>workflow pick-story</code>, <code>workflow approve-story</code>, <code>workflow story-status</code>. Invokes Claude directly and polls for output.</td></tr>
   <tr><td><code>AgentRegistry</code></td><td>Defines the 10-agent pipeline with sequence numbers, names, short names, and I/O file paths.</td></tr>
   <tr><td><code>ApiClient</code></td><td>HTTP client (Java HttpClient) for REST calls to <code>http://localhost:8080</code>. 30-second timeout.</td></tr>
   <tr><td><code>WorkspaceManager</code></td><td>File-based workspace state management (creates directories, writes JSON state).</td></tr>
@@ -685,9 +685,9 @@ It communicates with the Spring Boot backend via REST API and can also invoke Co
   <tr><td><code>exit</code></td><td>Exit the CLI</td></tr>
 </table>
 
-<h3>How the CLI Invokes Copilot</h3>
+<h3>How the CLI Invokes Claude</h3>
 <ol>
-  <li>The CLI auto-detects <code>copilot.cmd</code> on the system PATH (runs <code>copilot --version</code> to verify).</li>
+  <li>The CLI auto-detects <code>claude.cmd</code> / <code>claude</code> on the system PATH (runs <code>claude --version</code> to verify).</li>
   <li>It constructs the same command the backend uses (agent name, prompt, <code>--allow-all</code>, etc.).</li>
   <li>Output is polled every 3 seconds, checking the agent output file (up to ~5 hours timeout).</li>
   <li>CLI noise is filtered using the same regex patterns as the backend.</li>
@@ -802,7 +802,7 @@ manage work items) as part of the agent pipeline.
   <li><strong>Java 17+</strong> (JDK, not JRE)</li>
   <li><strong>Maven 3.9+</strong> (or use the bundled <code>mvnw</code> / <code>mvnw.cmd</code>)</li>
   <li><strong>Node.js &ge; 18</strong> and <strong>npm</strong> (for the Angular frontend)</li>
-  <li><strong>GitHub Copilot CLI</strong> installed and authenticated (see Section 1)</li>
+  <li><strong>Claude Code CLI</strong> installed and authenticated (see Section 1)</li>
 </ul>
 
 <h3>Backend (Spring Boot)</h3>
@@ -896,8 +896,8 @@ java -jar CommandLineInterface\target\axiomdsf-cli-1.0-SNAPSHOT-jar-with-depende
 
 <pre>
 AxiomDSF/
-├── .github/
-│   └── agents/                              # Copilot agent definition files
+├── .claude/
+│   └── agents/                              # Claude Code subagent definition files
 │       ├── RequirementAnalysisRefinementAgent.agent.md
 │       ├── HLSAgent.agent.md
 │       ├── HLDAgent.agent.md
@@ -924,7 +924,7 @@ AxiomDSF/
 │   └── src/main/java/.../
 │       ├── service/
 │       │   ├── OrchestratorService.java     # Pipeline orchestration engine
-│       │   ├── CopilotAgentService.java     # Copilot CLI invocation
+│       │   ├── ClaudeAgentService.java      # Claude CLI invocation
 │       │   ├── WorkflowService.java         # Workflow CRUD &amp; state
 │       │   ├── WorkspaceService.java        # Workspace management
 │       │   ├── AzureDevOpsIntegrationService.java

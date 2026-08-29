@@ -1,0 +1,17 @@
+# Automatic HTTPS for {$SITE_ADDRESS} (Let's Encrypt when it is a real DNS name;
+# an internal cert for a bare IP). Everything behind one Basic Auth gate.
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	basic_auth {
+		{$BASIC_AUTH_USER} {$BASIC_AUTH_HASH}
+	}
+
+	reverse_proxy app:8080 {
+		# agent runs stream for a long time; don't cut them off
+		transport http {
+			read_timeout 300s
+			write_timeout 300s
+		}
+	}
+}

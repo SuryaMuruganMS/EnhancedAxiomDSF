@@ -1,0 +1,22 @@
+# Build output — the image rebuilds these
+**/target
+**/dist
+**/.angular
+**/node_modules
+
+# Local runtime state — must not leak into the image
+data/*.db
+data/*.db-shm
+data/*.db-wal
+workspaces/workspace-*
+workspaces/*/logs
+workspaces/*/events
+*.log
+
+# Vendored toolchain and VCS
+apache-maven-*
+.git
+.idea
+.vscode
+
+# NB: .claude/ is intentionally NOT ignored — the agent personas ship in the image.

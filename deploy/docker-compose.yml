@@ -1,0 +1,55 @@
+# AxiomDSF — full stack on one host.
+#
+#   cp .env.example .env      # then edit .env
+#   docker compose up -d --build
+#
+# `app`   — the Spring jar (serves the Angular SPA from its own static/) + the
+#           Claude Code CLI it spawns per agent. All mutable state in a volume.
+# `caddy` — TLS termination + HTTP Basic Auth in front of the app. The app has
+#           no real auth of its own, so this gate is what keeps the open
+#           internet from driving your Claude credits and filesystem.
+
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: axiomdsf:latest
+    restart: unless-stopped
+    working_dir: /data
+    environment:
+      # console.anthropic.com key — pay-per-token. Claude Code reads it for
+      # headless auth. Set a monthly spend limit in the Anthropic console.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?set ANTHROPIC_API_KEY in .env}
+      AGENT_EXECUTION_CLAUDE_COMMAND: claude
+      # haiku keeps a 10-agent run to cents; override to claude-sonnet-5 for quality.
+      AGENT_EXECUTION_MODEL: ${AGENT_EXECUTION_MODEL:-claude-haiku-4-5-20251001}
+      JAVA_OPTS: -Xmx1g -XX:MaxRAMPercentage=75
+    volumes:
+      - axiom-data:/data          # SQLite dbs, workspaces/, .claude/ personas
+    expose:
+      - "8080"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [app]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      # A DNS name that resolves to this host. For an instant one, use
+      # <public-ip-with-dashes>.sslip.io  (e.g. 203-0-113-10.sslip.io).
+      SITE_ADDRESS: ${SITE_ADDRESS:?e.g. 203-0-113-10.sslip.io}
+      BASIC_AUTH_USER: ${BASIC_AUTH_USER:-operator}
+      # Generate with:  docker run --rm caddy:2 caddy hash-password -p 'your-pass'
+      BASIC_AUTH_HASH: ${BASIC_AUTH_HASH:?run caddy hash-password, put the hash here}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  axiom-data:
+  caddy-data:
+  caddy-config:

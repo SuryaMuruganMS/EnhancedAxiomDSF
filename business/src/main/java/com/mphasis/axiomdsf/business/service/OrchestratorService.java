@@ -30,7 +30,7 @@ public class OrchestratorService {
 
     private final AgentPipelineProperties pipelineProperties;
     private final FileStorageService fileStorageService;
-    private final CopilotAgentService copilotAgentService;
+    private final ClaudeAgentService claudeAgentService;
     private final EventService eventService;
     private final WorkflowPersistencePort workflowPort;
     private final WorkspacePersistencePort workspacePort;
@@ -40,7 +40,7 @@ public class OrchestratorService {
 
     public OrchestratorService(AgentPipelineProperties pipelineProperties,
                                FileStorageService fileStorageService,
-                               CopilotAgentService copilotAgentService,
+                               ClaudeAgentService claudeAgentService,
                                EventService eventService,
                                WorkflowPersistencePort workflowPort,
                                WorkspacePersistencePort workspacePort,
@@ -49,7 +49,7 @@ public class OrchestratorService {
                                AzureDevOpsIntegrationService azureDevOpsIntegrationService) {
         this.pipelineProperties = pipelineProperties;
         this.fileStorageService = fileStorageService;
-        this.copilotAgentService = copilotAgentService;
+        this.claudeAgentService = claudeAgentService;
         this.eventService = eventService;
         this.workflowPort = workflowPort;
         this.workspacePort = workspacePort;
@@ -250,7 +250,12 @@ public class OrchestratorService {
         // Invoke the agent asynchronously via executor
         final Long wsId = workspace.getId();
         final Long wfId = workflow.getId();
-        agentExecutor.execute(() -> invokeAgentInBackground(wsId, wfId, agentName));
+        // Capture the operator now: the executor thread does not inherit the
+        // request's ThreadLocal, and without this the agent would read and write
+        // the default database instead of this operator's.
+        final String operator = com.mphasis.axiomdsf.persistence.tenancy.UserContext.get();
+        agentExecutor.execute(() -> com.mphasis.axiomdsf.persistence.tenancy.UserContext.runAs(
+                operator, () -> invokeAgentInBackground(wsId, wfId, agentName)));
 
         logger.info("Agent {} rework started asynchronously, workflow in IN_PROGRESS", agentName);
         return workflow;
@@ -333,14 +338,19 @@ public class OrchestratorService {
         // Invoke agent asynchronously via executor — this returns immediately
         final Long wsId = workspace.getId();
         final Long wfId = workflow.getId();
-        agentExecutor.execute(() -> invokeAgentInBackground(wsId, wfId, agentName));
+        // Capture the operator now: the executor thread does not inherit the
+        // request's ThreadLocal, and without this the agent would read and write
+        // the default database instead of this operator's.
+        final String operator = com.mphasis.axiomdsf.persistence.tenancy.UserContext.get();
+        agentExecutor.execute(() -> com.mphasis.axiomdsf.persistence.tenancy.UserContext.runAs(
+                operator, () -> invokeAgentInBackground(wsId, wfId, agentName)));
 
-        logger.info("Agent {} initiated: INIT -> IN_PROGRESS (copilot running async)", agentName);
+        logger.info("Agent {} initiated: INIT -> IN_PROGRESS (claude running async)", agentName);
         return workflow;
     }
 
     /**
-     * Run the copilot CLI agent in a background thread.
+     * Run the Claude CLI agent in a background thread.
      * On success: transitions workflow IN_PROGRESS -> IN_REVIEW.
      * On failure: transitions workflow to FAILED.
      * Called via agentExecutor.execute() — NOT via @Async (self-call won't proxy).
@@ -354,8 +364,8 @@ public class OrchestratorService {
                 .orElseThrow(() -> new IllegalStateException("Workflow not found: " + workflowId));
 
         try {
-            String result = copilotAgentService.invokeAgent(workspace, agentName, workflow.getUserStoryId());
-            logger.info("Copilot agent {} returned {} chars of output", agentName, result != null ? result.length() : 0);
+            String result = claudeAgentService.invokeAgent(workspace, agentName, workflow.getUserStoryId());
+            logger.info("Claude agent {} returned {} chars of output", agentName, result != null ? result.length() : 0);
 
             // IN_PROGRESS -> IN_REVIEW
             workflow.setState(AgentState.IN_REVIEW.name());

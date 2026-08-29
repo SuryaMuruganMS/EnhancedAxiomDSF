@@ -1,14 +1,12 @@
 spring:
-  datasource:
-    url: jdbc:sqlite:data/axiomdsf.db?journal_mode=WAL
-    driver-class-name: org.sqlite.JDBC
-    hikari:
-      maximum-pool-size: 1
+  # DataSource is supplied by TenancyConfig (one SQLite file per operator).
 
   sql:
     init:
-      mode: always
-      continue-on-error: true
+      # Schema is applied per operator by PerUserDataSource as each database is
+      # created. A global run here would target whichever operator happened to
+      # be bound at startup.
+      mode: never
 
   jpa:
     database-platform: org.hibernate.community.dialect.SQLiteDialect
@@ -28,22 +26,28 @@ logging:
     org.hibernate.SQL: DEBUG
     org.hibernate.type.descriptor.sql.BasicBinder: TRACE
 
-# Agent execution provider: copilot-cli (default) | github-api
+# Agent execution provider: claude-cli (default)
 agent:
   execution:
-    provider: copilot-cli
-    copilot-command: C:\Users\KING\Documents\Present_AxiomDSF\AxiomDSF\scripts\copilot.cmd
+    provider: claude-cli
+    # Path to the Claude Code CLI. Use a bare "claude" if it is on the PATH,
+    # or an absolute path (e.g. C:\Users\<you>\AppData\Roaming\npm\claude.cmd).
+    # The local mock adapter at scripts\claude.cmd is used for offline testing.
+    claude-command: C:\Users\KING\.local\bin\claude.exe
     timeout-minutes: 240
-    # Model override for Copilot CLI agents (saves tokens during testing).
-    # Set to a cheaper model like "gpt-4.1" or "claude-haiku-4.5" for testing.
-    # Leave blank or remove to use the Copilot CLI default model.
-    model: gpt-4o
+    # Permission mode passed to `claude --permission-mode`. Agents run unattended,
+    # so bypassPermissions is required for them to write their output files.
+    permission-mode: bypassPermissions
+    # Model override for Claude CLI agents (saves tokens during testing).
+    # Set to a cheaper model like "claude-haiku-4-5-20251001" for testing.
+    # Leave blank or remove to use the Claude Code default model.
+    model: claude-sonnet-5
 
   pipeline:
     agents:
       - agentType: REQUIREMENT
         agentName: RequirementAnalysisRefinementAgent
-        agentFilePath: Requirement-Agent.md
+        agentFilePath: RequirementAnalysisRefinementAgent.md
         outputDirectory: requirement
         nextAgent: HLSAgent
         executionOrder: 1
@@ -53,7 +57,7 @@ agent:
 
       - agentType: HLS
         agentName: HLSAgent
-        agentFilePath: High-Level-Solution-Agent.md
+        agentFilePath: HLSAgent.md
         outputDirectory: hls
         nextAgent: HLDAgent
         executionOrder: 2
@@ -64,7 +68,7 @@ agent:
 
       - agentType: HLD
         agentName: HLDAgent
-        agentFilePath: High-Level-Design-Agent.md
+        agentFilePath: HLDAgent.md
         outputDirectory: hld
         nextAgent: UserStoryAgent
         executionOrder: 3
@@ -76,7 +80,7 @@ agent:
 
       - agentType: USER_STORY
         agentName: UserStoryAgent
-        agentFilePath: User-Story-Agent.md
+        agentFilePath: UserStoryAgent.md
         outputDirectory: userstory
         nextAgent: TRReviewAgent
         executionOrder: 4
@@ -87,7 +91,7 @@ agent:
 
       - agentType: TR_REVIEW
         agentName: TRReviewAgent
-        agentFilePath: TRReviewAgent.agent.md
+        agentFilePath: TRReviewAgent.md
         outputDirectory: trreview
         nextAgent: LLDAgent
         executionOrder: 5
@@ -98,7 +102,7 @@ agent:
 
       - agentType: LLD
         agentName: LLDAgent
-        agentFilePath: Low-Level-Design-Agent.md
+        agentFilePath: LLDAgent.md
         outputDirectory: lld
         nextAgent: TDDAgent
         executionOrder: 6
@@ -111,7 +115,7 @@ agent:
 
       - agentType: TDD
         agentName: TDDAgent
-        agentFilePath: Test-Driven-Development-Agent.md
+        agentFilePath: TDDAgent.md
         outputDirectory: tdd
         nextAgent: CodingAgent
         executionOrder: 7
@@ -124,7 +128,7 @@ agent:
 
       - agentType: CODING
         agentName: CodingAgent
-        agentFilePath: Coding-Agent.md
+        agentFilePath: CodingAgent.md
         outputDirectory: coding
         nextAgent: StaticCodeAnalysisAgent
         executionOrder: 8
@@ -136,7 +140,7 @@ agent:
 
       - agentType: STATIC_CODE_ANALYSIS
         agentName: StaticCodeAnalysisAgent
-        agentFilePath: Static-Code-Analysis-Agent.md
+        agentFilePath: StaticCodeAnalysisAgent.md
         outputDirectory: staticcodeanalysis
         nextAgent: SecurityAgent
         executionOrder: 9
@@ -147,7 +151,7 @@ agent:
 
       - agentType: SECURITY
         agentName: SecurityAgent
-        agentFilePath: Security-Agent.md
+        agentFilePath: SecurityAgent.md
         outputDirectory: security
         nextAgent: ~
         executionOrder: 10

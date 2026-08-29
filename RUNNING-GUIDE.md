@@ -9,7 +9,7 @@ Install or verify:
 - Java JDK 17 or newer
 - Maven 3.9 or use the bundled Maven distribution
 - Node.js 18 or newer and npm for the Angular development server
-- GitHub Copilot CLI access for real AI agent execution
+- Claude Code CLI access for real AI agent execution
 
 Verify Java and Maven from the repository root:
 
@@ -71,9 +71,9 @@ Use the packaged UI at port `8080` when you want one application URL. Use port `
 
 ## 6. Agent Configuration
 
-Agent definitions are stored in `.github/agents`. Pipeline order and execution settings are configured in `config/src/main/resources/application.yaml`.
+Agent definitions are stored in `.claude/agents` as Claude Code subagent files (`<AgentName>.md`). Pipeline order and execution settings are configured in `config/src/main/resources/application.yaml`.
 
-For local testing, the repository uses `scripts/copilot.cmd` as a synchronous mock writer when the configured Copilot command is unavailable. For real AI execution, update `agent.execution.copilot-command` to the Copilot CLI path on the current machine and authenticate the CLI first.
+For local testing, the repository uses `scripts/claude.cmd` as a synchronous mock writer when the configured Claude command is unavailable. For real AI execution, update `agent.execution.claude-command` to the Claude Code CLI path on the current machine (or plain `claude` if it is on the PATH) and authenticate the CLI first with `claude login`.
 
 ## 7. Data and Generated Files
 
@@ -94,12 +94,12 @@ Remove-Item .\frontend\frontend\node_modules, .\frontend\frontend\.angular, .\fr
 .\apache-maven-3.9.11\bin\mvn.cmd clean install -DskipTests
 ```
 
-Do not delete `src`, `pom.xml`, `package.json`, `package-lock.json`, `.github`, `config`, or `scripts`; they are required project files.
+Do not delete `src`, `pom.xml`, `package.json`, `package-lock.json`, `.claude`, `config`, or `scripts`; they are required project files.
 
 ## 9. Troubleshooting
 
 - **Cannot connect to backend**: confirm the Java process is running and port `8080` is free.
 - **Frontend API errors on port `4200`**: start the backend on port `8080`; Angular depends on the configured proxy.
-- **Copilot command not found**: update `copilot-command` in `application.yaml`, or use the local mock adapter for testing.
+- **Claude command not found**: update `claude-command` in `application.yaml`, or use the local mock adapter for testing.
 - **Build uses stale dependencies**: run the reactor build from the repository root before starting the packaged jar.
 - **Port already in use**: stop the existing process or change the server port and Angular proxy target together.

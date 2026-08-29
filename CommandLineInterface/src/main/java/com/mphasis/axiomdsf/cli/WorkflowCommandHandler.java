@@ -32,15 +32,15 @@ public class WorkflowCommandHandler {
 
     private final WorkspaceManager workspaceManager;
     private final Path projectRoot;
-    private final String copilotCommand;
-    private final String copilotModel;
+    private final String claudeCommand;
+    private final String claudeModel;
     private final LocalPersistenceHelper persistence;
     private static final Logger logger = LoggerFactory.getLogger(WorkflowCommandHandler.class);
     private static final int POLL_INTERVAL_MS = 3000;
     private static final int MAX_POLL_ATTEMPTS = 6000; // ~5 hours max
-    private static final int COPILOT_TIMEOUT_MINUTES = 240; // 4 hours
+    private static final int CLAUDE_TIMEOUT_MINUTES = 240; // 4 hours
 
-    // Patterns matching Copilot CLI tool-use log lines, session stats, and agent narration
+    // Patterns matching Claude CLI tool-use log lines, session stats, and agent narration
     private static final Pattern CLI_NOISE_LINE = Pattern.compile(
             "^(●|✗|\\u25CF|\\u2717"                                     // tool-use bullet markers
                     + "|  └|  \\u2514"                                     // indented tree chars
@@ -87,39 +87,74 @@ public class WorkflowCommandHandler {
         this.workspaceManager = workspaceManager;
         this.persistence = persistence;
         this.projectRoot = workspaceManager.getWorkspacesRoot().getParent();
-        this.copilotCommand = detectCopilotCommand();
-        this.copilotModel = detectCopilotModel();
+        this.claudeCommand = detectClaudeCommand();
+        this.claudeModel = detectClaudeModel();
+    }
+
+    /**
+     * Absolute path of a Claude Code subagent definition file
+     * ({@code .claude/agents/<AgentName>.md}), forward-slashed so it can be
+     * embedded in a prompt safely on any platform.
+     */
+    private String agentDefPath(String agentName) {
+        return projectRoot.resolve(".claude").resolve("agents").resolve(agentName + ".md")
+                .toAbsolutePath().toString().replace('\\', '/');
+    }
+
+    /**
+     * Build the Claude Code CLI argument list for a headless (print mode) agent run.
+     * Claude Code has no {@code --agent} flag, so the persona is applied by pointing
+     * the model at its {@code .claude/agents/<Name>.md} definition inside the prompt.
+     */
+    private List<String> buildClaudeCommand(String prompt, Path workspaceDir) {
+        List<String> command = new ArrayList<>();
+        command.add(claudeCommand);
+        command.add("-p");
+        command.add(prompt);
+        command.add("--permission-mode");
+        command.add("bypassPermissions");
+        command.add("--output-format");
+        command.add("text");
+        if (claudeModel != null) {
+            command.add("--model");
+            command.add(claudeModel);
+        }
+        command.add("--add-dir");
+        command.add(projectRoot.toString());
+        command.add("--add-dir");
+        command.add(workspaceDir.toString());
+        return command;
     }
 
     /**
      * Detect the model override from system property or config.
-     * Set via: -Dagent.execution.model=gpt-4.1
+     * Set via: -Dagent.execution.model=claude-sonnet-5
      */
-    private String detectCopilotModel() {
+    private String detectClaudeModel() {
         String m = System.getProperty("agent.execution.model", "").trim();
         if (!m.isEmpty()) {
-            logger.info("Copilot model override: {}", m);
+            logger.info("Claude model override: {}", m);
             return m;
         }
         return null;
     }
 
-    private String detectCopilotCommand() {
-        // Try to find copilot.cmd on the system
-        for (String cmd : new String[]{"copilot.cmd", "copilot"}) {
+    private String detectClaudeCommand() {
+        // Try to find the Claude Code CLI on the system
+        for (String cmd : new String[]{"claude.cmd", "claude", "claude.exe"}) {
             try {
                 Process p = new ProcessBuilder(cmd, "--version")
                         .redirectErrorStream(true)
                         .start();
                 boolean done = p.waitFor(5, TimeUnit.SECONDS);
                 if (done && p.exitValue() == 0) {
-                    logger.info("Copilot CLI found: {}", cmd);
+                    logger.info("Claude CLI found: {}", cmd);
                     return cmd;
                 }
                 if (!done) p.destroyForcibly();
             } catch (Exception ignored) {}
         }
-        logger.warn("Copilot CLI not found on PATH. Will poll for manual agent invocation.");
+        logger.warn("Claude CLI not found on PATH. Will poll for manual agent invocation.");
         return null;
     }
 
@@ -602,8 +637,8 @@ public class WorkflowCommandHandler {
             }
 
             String rawContent = Files.readString(outputFile);
-            // Task 3: Sanitize output - remove Copilot CLI noise and thinking
-            String content = cmd.hasArg("raw") ? rawContent : sanitizeCopilotOutput(rawContent);
+            // Task 3: Sanitize output - remove Claude CLI noise and thinking
+            String content = cmd.hasArg("raw") ? rawContent : sanitizeClaudeOutput(rawContent);
             
             System.out.println();
             System.out.println("  ╔══════════════════════════════════════════════════════╗");
@@ -676,10 +711,10 @@ public class WorkflowCommandHandler {
     }
 
     /**
-     * Task 3: Strip Copilot CLI tool-use log lines, session stats, and agent narration
+     * Task 3: Strip Claude CLI tool-use log lines, session stats, and agent narration
      * from output. Extracts only the structured markdown content when headings are present.
      */
-    private String sanitizeCopilotOutput(String raw) {
+    private String sanitizeClaudeOutput(String raw) {
         if (raw == null || raw.isEmpty()) return raw;
         String[] lines = raw.split("\n", -1);
 
@@ -815,7 +850,7 @@ public class WorkflowCommandHandler {
         try {
             if (!Files.exists(outputFile) || Files.size(outputFile) == 0) return;
             String raw = Files.readString(outputFile);
-            String sanitized = sanitizeCopilotOutput(raw);
+            String sanitized = sanitizeClaudeOutput(raw);
             if (!sanitized.isEmpty() && !sanitized.equals(raw.strip())) {
                 Files.writeString(outputFile, sanitized);
                 logger.info("Sanitized output file: {} ({} -> {} chars)",
@@ -1308,15 +1343,18 @@ public class WorkflowCommandHandler {
             workspaceManager.saveState(freshState);
         }
 
-        // Invoke Copilot CLI (or poll)
-        if (copilotCommand != null) {
+        // Invoke Claude CLI (or poll)
+        if (claudeCommand != null) {
             String absInput = inputFile.toAbsolutePath().toString().replace('\\', '/');
             String absOutput = outputFile.toAbsolutePath().toString().replace('\\', '/');
+
+            String agentDefRef = agentDefPath(agent.getName());
 
             String prompt;
             if ("CodingAgent".equals(agentName)) {
                 prompt = String.format(
-                    "You are CodingAgent. Read the LLD input from: %s\n\n"
+                    "You are CodingAgent. First read your agent definition at %s and follow it exactly.\n"
+                        + "Read the LLD input from: %s\n\n"
                         + "TASK: Implement ALL source code files specified in the LLD for story %s.\n"
                         + "ALSO implement ALL TDD test cases as actual compilable test code files.\n\n"
                         + "CRITICAL INSTRUCTION: Write ALL code into a SINGLE output file: %s\n\n"
@@ -1340,10 +1378,11 @@ public class WorkflowCommandHandler {
                         + "- Each code block must be COMPLETE and COMPILABLE with all imports\n"
                         + "- After all code blocks, end with a ## Summary section listing all files\n"
                         + "- Do NOT include any thinking or narration — ONLY ### FILE: sections and ## Summary",
-                    absInput, storyId, absOutput);
+                    agentDefRef, absInput, storyId, absOutput);
             } else {
                 prompt = String.format(
-                    "Project name is '%s'. "
+                    "You are the %s agent. Project name is '%s'. "
+                        + "First read your agent definition at %s and follow it exactly. "
                         + "Read your input file at: %s "
                         + "(If any dependency says 'read from file', use the read tool to fetch that file too.) "
                         + "Process the input according to your instructions. "
@@ -1351,30 +1390,13 @@ public class WorkflowCommandHandler {
                         + "All file paths must be ABSOLUTE. "
                         + "Do NOT create any other files. "
                         + "Do NOT include any thinking, narration, or explanation in the output file — ONLY structured markdown content starting with a # heading.",
-                    state.getWorkspaceName(), absInput, absOutput);
+                    agent.getName(), state.getWorkspaceName(), agentDefRef, absInput, absOutput);
             }
 
-            List<String> command = new ArrayList<>();
-            command.add(copilotCommand);
-            command.add("--agent");
-            command.add(agent.getName());
-            command.add("-p");
-            command.add(prompt);
-            command.add("--allow-all");
-            command.add("--no-ask-user");
-            command.add("--output-format");
-            command.add("text");
-            if (copilotModel != null) {
-                command.add("--model");
-                command.add(copilotModel);
-            }
-            command.add("--add-dir");
-            command.add(projectRoot.toString());
-            command.add("--add-dir");
-            command.add(wsDir.toAbsolutePath().toString());
+            List<String> command = buildClaudeCommand(prompt, wsDir.toAbsolutePath());
 
-            logger.info("Invoking Copilot CLI for {}/{}: {}", storyId, agentName, agent.getName());
-            System.out.println("  Invoking Copilot CLI for " + agentName + " (" + storyId + ")...");
+            logger.info("Invoking Claude CLI for {}/{}: {}", storyId, agentName, agent.getName());
+            System.out.println("  Invoking Claude CLI for " + agentName + " (" + storyId + ")...");
 
             ProcessBuilder pb = new ProcessBuilder(command);
             pb.directory(wsDir.toAbsolutePath().toFile());
@@ -1396,12 +1418,12 @@ public class WorkflowCommandHandler {
                         sb.append(line).append("\n");
                     }
                 } catch (IOException e) {
-                    logger.warn("Error reading copilot stdout for {}/{}: {}", storyId, agentName, e.getMessage());
+                    logger.warn("Error reading claude stdout for {}/{}: {}", storyId, agentName, e.getMessage());
                 }
                 return sb.toString().trim();
             });
 
-            boolean finished = process.waitFor(COPILOT_TIMEOUT_MINUTES, TimeUnit.MINUTES);
+            boolean finished = process.waitFor(CLAUDE_TIMEOUT_MINUTES, TimeUnit.MINUTES);
             long elapsed = timer.stop();
 
             if (!finished) {
@@ -1417,7 +1439,7 @@ public class WorkflowCommandHandler {
                 String cliOutput;
                 try { cliOutput = stdoutFuture.get(30, TimeUnit.SECONDS); } catch (Exception e) { cliOutput = ""; }
                 if (!cliOutput.isBlank()) {
-                    String sanitized = sanitizeCopilotOutput(cliOutput);
+                    String sanitized = sanitizeClaudeOutput(cliOutput);
                     String finalContent = sanitized.isEmpty() ? cliOutput : sanitized;
                     if (!finalContent.isBlank()) {
                         Files.writeString(outputFile, finalContent);
@@ -1462,7 +1484,7 @@ public class WorkflowCommandHandler {
                 pollTimer.stop();
             }
         } else {
-            System.out.println("  Copilot CLI not available. Place output at: " + outputFile);
+            System.out.println("  Claude CLI not available. Place output at: " + outputFile);
             // Poll
             TimerDisplay pollTimer = new TimerDisplay();
             pollTimer.start("Waiting for " + agentName + " output");
@@ -1596,12 +1618,12 @@ public class WorkflowCommandHandler {
             System.out.println("  ╚══════════════════════════════════════════════════════╝");
             System.out.println();
 
-            if (copilotCommand == null) {
-                ConsolePrinter.printError("Copilot CLI not found. Please install or add to PATH.");
+            if (claudeCommand == null) {
+                ConsolePrinter.printError("Claude CLI not found. Please install or add to PATH.");
                 return;
             }
 
-            // Create a dummy requirement state for the invokeCopilotAgent method
+            // Create a dummy requirement state for the invokeClaudeAgent method
             PipelineState.RequirementState dummyReq = new PipelineState.RequirementState();
             dummyReq.setRequirementId(0);
             dummyReq.setCurrentAgentSequence(agent.getSequence());
@@ -1617,7 +1639,7 @@ public class WorkflowCommandHandler {
                     "Direct run-agent: " + agent.getName() + " (#" + agent.getSequence() + ")");
 
             // Invoke the agent
-            invokeCopilotAgent(state, dummyReq, agent, outputFile);
+            invokeClaudeAgent(state, dummyReq, agent, outputFile);
 
             // Check if output was generated
             if (Files.exists(outputFile) && Files.size(outputFile) > 0) {
@@ -1786,7 +1808,7 @@ public class WorkflowCommandHandler {
         logger.info("Prepared input file: {}", inputFile);
     }
 
-    // --- File Watching & Copilot CLI Invocation ---
+    // --- File Watching & Claude CLI Invocation ---
 
     private void watchForOutput(PipelineState state, PipelineState.RequirementState req,
                                 AgentRegistry.AgentDef agent) {
@@ -1802,12 +1824,13 @@ public class WorkflowCommandHandler {
                 return;
             }
 
-            if (copilotCommand != null) {
-                // Auto-invoke via Copilot CLI
-                invokeCopilotAgent(state, req, agent, outputFile);
+            if (claudeCommand != null) {
+                // Auto-invoke via Claude CLI
+                invokeClaudeAgent(state, req, agent, outputFile);
             } else {
                 // Fall back to manual polling
-                System.out.println("  Copilot CLI not available. Invoke @" + agent.getName() + " in VS Code Copilot Chat.");
+                System.out.println("  Claude CLI not available. Run the " + agent.getName()
+                        + " subagent manually in Claude Code, or place the output file yourself.");
                 pollForOutput(state, req, agent, outputFile);
             }
 
@@ -1820,9 +1843,9 @@ public class WorkflowCommandHandler {
     }
 
     /**
-     * Invoke Copilot CLI to run the agent automatically.
+     * Invoke Claude CLI to run the agent automatically.
      */
-    private void invokeCopilotAgent(PipelineState state, PipelineState.RequirementState req,
+    private void invokeClaudeAgent(PipelineState state, PipelineState.RequirementState req,
                                      AgentRegistry.AgentDef agent, Path outputFile)
             throws IOException, InterruptedException {
 
@@ -1836,51 +1859,36 @@ public class WorkflowCommandHandler {
         // Standard prompt for sequential agents (1-4)
         String absInput = wsDir.toAbsolutePath().resolve(inputRef).toString().replace('\\', '/');
         String absOutput = wsDir.toAbsolutePath().resolve(outputRef).toString().replace('\\', '/');
+        String agentDefRef = agentDefPath(agent.getName());
         String prompt = String.format(
-                "Project name is '%s'. "
+                "You are the %s agent. Project name is '%s'. "
+                        + "First read your agent definition at %s and follow it exactly. "
                         + "Read your input file at: %s "
-                        + "(If any dependency says 'read from file', use the read tool to fetch that file too.) "
+                        + "(If any dependency says 'read from file', use the Read tool to fetch that file too.) "
                         + "Process the input according to your instructions. "
                         + "You MUST write your complete markdown output to EXACTLY ONE file: %s. "
                         + "All file paths must be ABSOLUTE. "
                         + "Do NOT create any other files. No JSON files, no extra markdown files, no scripts. "
                         + "Do NOT include any thinking, narration, or explanation in the output file — ONLY structured markdown content starting with a # heading.",
-                state.getWorkspaceName(), absInput, absOutput);
+                agent.getName(), state.getWorkspaceName(), agentDefRef, absInput, absOutput);
 
-        List<String> command = new ArrayList<>();
-        command.add(copilotCommand);
-        command.add("--agent");
-        command.add(agent.getName());
-        command.add("-p");
-        command.add(prompt);
-        command.add("--allow-all");
-        command.add("--no-ask-user");
-        command.add("--output-format");
-        command.add("text");
-        if (copilotModel != null) {
-            command.add("--model");
-            command.add(copilotModel);
-        }
-        command.add("--add-dir");
-        command.add(projectRoot.toString());
-        command.add("--add-dir");
-        command.add(wsDir.toAbsolutePath().toString());
+        List<String> command = buildClaudeCommand(prompt, wsDir.toAbsolutePath());
 
-        logger.info("Invoking Copilot CLI: {} --agent {} --add-dir {} --add-dir {}",
-                copilotCommand, agent.getName(), projectRoot, wsDir.toAbsolutePath());
+        logger.info("Invoking Claude CLI: {} -p <prompt for agent {}> --add-dir {} --add-dir {}",
+                claudeCommand, agent.getName(), projectRoot, wsDir.toAbsolutePath());
 
-        System.out.println("  Invoking Copilot CLI for " + agent.getName() + "...");
+        System.out.println("  Invoking Claude CLI for " + agent.getName() + "...");
 
         ProcessBuilder pb = new ProcessBuilder(command);
         pb.directory(wsDir.toAbsolutePath().toFile());
         pb.redirectErrorStream(true);
-        // Redirect stdin from NUL so copilot doesn't hang waiting for input
+        // Redirect stdin from NUL so claude doesn't hang waiting for input
         pb.redirectInput(new File(System.getProperty("os.name").toLowerCase().contains("win") ? "NUL" : "/dev/null"));
 
         long outputSizeBefore = Files.exists(outputFile) ? Files.size(outputFile) : -1;
 
         TimerDisplay timer = new TimerDisplay();
-        timer.start("Agent " + agent.getName() + " running via Copilot CLI");
+        timer.start("Agent " + agent.getName() + " running via Claude CLI");
 
         Process process = pb.start();
 
@@ -1894,16 +1902,16 @@ public class WorkflowCommandHandler {
                     sb.append(line).append("\n");
                 }
             } catch (IOException e) {
-                logger.warn("Error reading copilot stdout for {}: {}", agent.getName(), e.getMessage());
+                logger.warn("Error reading claude stdout for {}: {}", agent.getName(), e.getMessage());
             }
             return sb.toString().trim();
         });
 
-        boolean finished = process.waitFor(COPILOT_TIMEOUT_MINUTES, TimeUnit.MINUTES);
+        boolean finished = process.waitFor(CLAUDE_TIMEOUT_MINUTES, TimeUnit.MINUTES);
         long elapsed = timer.stop();
 
         if (!finished) {
-            logger.error("Copilot CLI timed out after {} minutes for agent {}.", COPILOT_TIMEOUT_MINUTES, agent.getName());
+            logger.error("Claude CLI timed out after {} minutes for agent {}.", CLAUDE_TIMEOUT_MINUTES, agent.getName());
             process.destroyForcibly();
             process.waitFor(10, TimeUnit.SECONDS);
 
@@ -1932,13 +1940,13 @@ public class WorkflowCommandHandler {
                 return;
             }
 
-            ConsolePrinter.printError(agent.getName() + " timed out after " + COPILOT_TIMEOUT_MINUTES + " minutes.");
+            ConsolePrinter.printError(agent.getName() + " timed out after " + CLAUDE_TIMEOUT_MINUTES + " minutes.");
             pollForOutput(state, req, agent, outputFile);
             return;
         }
 
         int exitCode = process.exitValue();
-        logger.info("Copilot CLI for agent {} exited with code {} in {}s", agent.getName(), exitCode, elapsed);
+        logger.info("Claude CLI for agent {} exited with code {} in {}s", agent.getName(), exitCode, elapsed);
 
         // Get stdout
         String cliOutput;
@@ -1956,7 +1964,7 @@ public class WorkflowCommandHandler {
             // Agent didn't write file directly — sanitize and save CLI stdout as output
             Path agentDir = workspaceManager.getAgentDir(state.getWorkspaceId(), agent.getName());
             Files.createDirectories(agentDir);
-            String sanitized = sanitizeCopilotOutput(cliOutput);
+            String sanitized = sanitizeClaudeOutput(cliOutput);
             String content = sanitized.isEmpty() ? cliOutput : sanitized;
             if (!content.isBlank()) {
                 Files.writeString(outputFile, content);
@@ -1967,7 +1975,7 @@ public class WorkflowCommandHandler {
         }
 
         if (exitCode != 0 && !outputWritten) {
-            logger.error("Copilot CLI exited with code {} for agent {}. Output:\n{}", exitCode, agent.getName(), cliOutput);
+            logger.error("Claude CLI exited with code {} for agent {}. Output:\n{}", exitCode, agent.getName(), cliOutput);
 
             persistence.writeAgentLog(state.getWorkspaceId(), agent.getName(),
                     agent.getSequence(), cliOutput, elapsed, exitCode);
@@ -2018,7 +2026,7 @@ public class WorkflowCommandHandler {
             throws IOException, InterruptedException {
 
         TimerDisplay timer = new TimerDisplay();
-        timer.start("Copilot is thinking... waiting for " + agent.getOutputFileName());
+        timer.start("Claude is thinking... waiting for " + agent.getOutputFileName());
 
         for (int i = 0; i < MAX_POLL_ATTEMPTS; i++) {
             Thread.sleep(POLL_INTERVAL_MS);

@@ -17,8 +17,8 @@ AxiomDSF is a multi-module Maven application built with Java 17 and Spring Boot.
 - `config`: shared application configuration, including the agent pipeline definition.
 - `CommandLineInterface`: terminal commands for workspace and workflow operations.
 - `frontend/frontend`: Angular 17 user interface.
-- `.github/agents`: Markdown definitions for the specialist AI agents.
-- `scripts`: local automation and the Copilot command adapter used by agent execution.
+- `.claude/agents`: Claude Code subagent definitions for the specialist AI agents.
+- `scripts`: local automation and the Claude command adapter used by agent execution.
 
 The backend uses SQLite at `data/axiomdsf.db`. The frontend communicates with the backend through relative API paths. During development, Angular's proxy forwards `/workspace`, `/workflow`, `/requirement`, `/userstory`, and `/api` to `http://localhost:8080`.
 
@@ -51,7 +51,7 @@ The backend also exposes Swagger/OpenAPI documentation when enabled at `/swagger
 - Java 17 or newer.
 - Maven 3.9 or the bundled Maven distribution in `apache-maven-3.9.11`.
 - Node.js 18 or newer for rebuilding or serving the Angular development app.
-- GitHub Copilot CLI access for real AI agent execution. The local `scripts/copilot.cmd` adapter can be used for the repository's scripted test flow.
+- Claude Code CLI access for real AI agent execution. The local `scripts/claude.cmd` adapter can be used for the repository's scripted test flow.
 
 ### Backend
 
@@ -80,7 +80,7 @@ A compiled frontend can be served from `frontend/frontend/dist/axiomdsf-frontend
 
 ## Configuration Notes
 
-Agent execution settings are in `config/src/main/resources/application.yaml`. The Copilot command path is machine-specific and should be updated for another developer's environment. Azure DevOps values are supplied per workspace when an integration workflow is used.
+Agent execution settings are in `config/src/main/resources/application.yaml`. The Claude command path is machine-specific and should be updated for another developer's environment. Azure DevOps values are supplied per workspace when an integration workflow is used.
 
 The SQLite database directory must be writable. The application initializes its schema on startup, so database contents should be backed up before changing database initialization settings or restarting during development.
 
@@ -95,7 +95,7 @@ AxiomDSF/
 |-- gateway/
 |-- CommandLineInterface/
 |-- frontend/frontend/
-|-- .github/agents/
+|-- .claude/agents/
 |-- scripts/
 |-- data/
 |-- pom.xml

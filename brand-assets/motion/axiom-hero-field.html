@@ -1,0 +1,200 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>AXIOM — Hero Field</title>
+<!--
+  AXIOM Hero Field — drop-in animated background for a hero section.
+  Pure <canvas>, no dependencies, ~4KB. Matches the "AXIOM Console" tokens:
+  void #06070B, plasma violet #8B5CF6 -> cyan #22D3EE, faint lattice, grain.
+
+  USE AS A BACKGROUND:
+    <div class="ax-hero">
+      <canvas id="ax-field"></canvas>
+      <div class="ax-hero__content"> ...your headline / CTA... </div>
+    </div>
+    <script src="axiom-hero-field.js"></script>   (or inline the <script> below)
+
+  It renders three drifting plasma blooms, a horizontal data conduit with
+  particles streaming left -> right (the 10-agent pipeline), a lattice, and a
+  grain plate. Honors prefers-reduced-motion (renders one still frame).
+-->
+<style>
+  html,body{margin:0;height:100%;background:#06070B}
+  .ax-hero{position:relative;width:100%;min-height:100svh;overflow:hidden;isolation:isolate}
+  .ax-hero canvas{position:absolute;inset:0;width:100%;height:100%;display:block;z-index:0}
+  .ax-hero__content{
+    position:relative;z-index:1;display:flex;flex-direction:column;gap:20px;
+    align-items:flex-start;justify-content:center;min-height:100svh;
+    max-width:1320px;margin:0 auto;padding:0 clamp(18px,3.4vw,40px);
+    font-family:'Instrument Sans',system-ui,sans-serif;color:#F2F3F7
+  }
+  .ax-hero__tag{font:600 10px/1 'Azeret Mono',ui-monospace,monospace;letter-spacing:.24em;
+    text-transform:uppercase;color:#61677A}
+  .ax-hero__title{font:700 clamp(2.6rem,6vw,4.8rem)/1.02 'Sora',system-ui,sans-serif;
+    letter-spacing:-.03em;margin:0;max-width:16ch;text-wrap:balance}
+  .ax-hero__title em{font-style:normal;background:linear-gradient(115deg,#8B5CF6,#22D3EE);
+    -webkit-background-clip:text;background-clip:text;color:transparent}
+  .ax-hero__sub{font-size:1.05rem;line-height:1.6;color:#9BA1B4;max-width:52ch}
+  .ax-hero__cta{margin-top:8px;display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 22px;
+    border-radius:6px;font-weight:700;color:#0A0612;background:linear-gradient(115deg,#8B5CF6,#22D3EE)}
+</style>
+
+<div class="ax-hero">
+  <canvas id="ax-field"></canvas>
+  <div class="ax-hero__content">
+    <span class="ax-hero__tag">Axiom Development Software Factory</span>
+    <h1 class="ax-hero__title">Requirement in.<br><em>Shipped software out.</em></h1>
+    <p class="ax-hero__sub">Ten specialist AI agents carry one requirement from refinement through
+      architecture, stories, tests, code, and a security audit — with an approval gate at every step.</p>
+    <a class="ax-hero__cta" href="#">Start a workflow</a>
+  </div>
+</div>
+
+<script>
+(() => {
+  const cv = document.getElementById('ax-field');
+  const ctx = cv.getContext('2d', { alpha: false });
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let W, H, DPR, blooms, parts, grain, raf, t0;
+
+  const PLASMA_A = [139, 92, 246];   // #8B5CF6
+  const PLASMA_B = [34, 211, 238];   // #22D3EE
+  const lerp = (a, b, k) => a + (b - a) * k;
+  const mix = (k) => `rgba(${Math.round(lerp(PLASMA_A[0],PLASMA_B[0],k))},${Math.round(lerp(PLASMA_A[1],PLASMA_B[1],k))},${Math.round(lerp(PLASMA_A[2],PLASMA_B[2],k))},`;
+
+  function resize() {
+    DPR = Math.min(devicePixelRatio || 1, 2);
+    W = cv.clientWidth; H = cv.clientHeight;
+    cv.width = W * DPR; cv.height = H * DPR;
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    makeGrain();
+    seed();
+  }
+
+  function seed() {
+    blooms = [
+      { x: W * 0.16, y: H * 0.22, r: Math.max(W, H) * 0.55, col: [109,40,217],  sp: 0.00006, ph: 0 },
+      { x: W * 0.86, y: H * 0.34, r: Math.max(W, H) * 0.52, col: [14,116,144],  sp: 0.00005, ph: 2 },
+      { x: W * 0.52, y: H * 0.92, r: Math.max(W, H) * 0.60, col: [76,29,149],   sp: 0.00004, ph: 4 },
+    ];
+    const N = Math.round(Math.min(W, 1400) / 16);
+    parts = Array.from({ length: N }, () => spawn(Math.random()));
+  }
+  function spawn(px) {
+    const lane = (Math.random() * 2 - 1);
+    return {
+      x: px * W,
+      baseY: H * 0.5 + lane * H * 0.16,
+      amp: 6 + Math.random() * 26,
+      wob: 0.0008 + Math.random() * 0.0016,
+      ph: Math.random() * 7,
+      v: 0.35 + Math.random() * 0.9,
+      k: Math.random(),
+      s: 0.6 + Math.random() * 1.9,
+      a: 0.15 + Math.random() * 0.5,
+    };
+  }
+
+  function makeGrain() {
+    const g = document.createElement('canvas');
+    g.width = g.height = 140;
+    const gx = g.getContext('2d');
+    const id = gx.createImageData(140, 140);
+    for (let i = 0; i < id.data.length; i += 4) {
+      const v = 120 + Math.random() * 135;
+      id.data[i] = id.data[i+1] = id.data[i+2] = v; id.data[i+3] = 255;
+    }
+    gx.putImageData(id, 0, 0);
+    grain = ctx.createPattern(g, 'repeat');
+  }
+
+  function lattice() {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,0.022)';
+    ctx.lineWidth = 1;
+    const step = 74;
+    ctx.beginPath();
+    for (let x = (W % step) / 2; x < W; x += step) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
+    for (let y = (H % step) / 2; y < H; y += step) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function frame(ts) {
+    if (!t0) t0 = ts;
+    const t = ts - t0;
+
+    ctx.fillStyle = '#06070B';
+    ctx.fillRect(0, 0, W, H);
+
+    // plasma blooms
+    ctx.globalCompositeOperation = 'lighter';
+    for (const b of blooms) {
+      const dx = Math.sin(t * b.sp + b.ph) * W * 0.06;
+      const dy = Math.cos(t * b.sp * 1.3 + b.ph) * H * 0.06;
+      const sc = 0.9 + 0.18 * Math.sin(t * b.sp * 2 + b.ph);
+      const g = ctx.createRadialGradient(b.x + dx, b.y + dy, 0, b.x + dx, b.y + dy, b.r * sc);
+      g.addColorStop(0, `rgba(${b.col[0]},${b.col[1]},${b.col[2]},0.30)`);
+      g.addColorStop(0.6, `rgba(${b.col[0]},${b.col[1]},${b.col[2]},0.05)`);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // conduit core line
+    const cy = H * 0.5;
+    const lg = ctx.createLinearGradient(0, 0, W, 0);
+    lg.addColorStop(0, 'rgba(139,92,246,0)');
+    lg.addColorStop(0.12, 'rgba(139,92,246,0.55)');
+    lg.addColorStop(0.88, 'rgba(34,211,238,0.55)');
+    lg.addColorStop(1, 'rgba(34,211,238,0)');
+    ctx.strokeStyle = lg; ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (let x = 0; x <= W; x += 8) {
+      const y = cy + Math.sin(x * 0.006 + t * 0.0011) * 10;
+      x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    // streaming particles
+    for (const p of parts) {
+      if (!reduce) p.x += p.v;
+      if (p.x > W + 20) { Object.assign(p, spawn(-0.02)); }
+      const y = p.baseY + Math.sin(t * p.wob + p.ph) * p.amp
+                        + Math.sin(p.x * 0.006 + t * 0.0011) * 10;
+      const glow = ctx.createRadialGradient(p.x, y, 0, p.x, y, p.s * 6);
+      glow.addColorStop(0, mix(p.k) + (p.a) + ')');
+      glow.addColorStop(1, mix(p.k) + '0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath(); ctx.arc(p.x, y, p.s * 6, 0, 7); ctx.fill();
+      ctx.fillStyle = mix(p.k) + Math.min(1, p.a + 0.35) + ')';
+      ctx.beginPath(); ctx.arc(p.x, y, p.s, 0, 7); ctx.fill();
+    }
+
+    ctx.globalCompositeOperation = 'source-over';
+    lattice();
+
+    // vignette
+    const vg = ctx.createRadialGradient(W/2, H*0.42, Math.min(W,H)*0.2, W/2, H*0.5, Math.max(W,H)*0.8);
+    vg.addColorStop(0, 'rgba(6,7,11,0)');
+    vg.addColorStop(1, 'rgba(6,7,11,0.72)');
+    ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+
+    // grain
+    ctx.save();
+    ctx.globalAlpha = 0.05;
+    ctx.globalCompositeOperation = 'overlay';
+    ctx.fillStyle = grain; ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+
+    if (!reduce) raf = requestAnimationFrame(frame);
+  }
+
+  addEventListener('resize', () => { cancelAnimationFrame(raf); t0 = 0; resize(); if (!reduce) raf = requestAnimationFrame(frame); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) cancelAnimationFrame(raf);
+    else if (!reduce) { t0 = 0; raf = requestAnimationFrame(frame); }
+  });
+  resize();
+  requestAnimationFrame(frame);
+})();
+</script>

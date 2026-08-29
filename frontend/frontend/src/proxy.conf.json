@@ -1,21 +1,31 @@
 {
-  "/workspace": {
+  "//": [
+    "Each key is a GLOB, not a bare prefix. That matters: a bare '/workspace'",
+    "prefix-matches the client route '/workspaces/1', so a hard load or refresh",
+    "on a workspace page was proxied to Spring Boot, which answered with its own",
+    "bundled copy of the SPA and left the page on stale hashed assets.",
+    "",
+    "Every backend endpoint has a segment after its namespace",
+    "(/workspace/list, /workflow/all, /api/health), so requiring that segment",
+    "routes the API correctly while leaving the '/workspaces' route to Angular."
+  ],
+  "/workspace/**": {
     "target": "http://localhost:8080",
     "secure": false
   },
-  "/workflow": {
+  "/workflow/**": {
     "target": "http://localhost:8080",
     "secure": false
   },
-  "/requirement": {
+  "/requirement/**": {
     "target": "http://localhost:8080",
     "secure": false
   },
-  "/userstory": {
+  "/userstory/**": {
     "target": "http://localhost:8080",
     "secure": false
   },
-  "/api": {
+  "/api/**": {
     "target": "http://localhost:8080",
     "secure": false
   }

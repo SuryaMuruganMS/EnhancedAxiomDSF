@@ -29,3 +29,11 @@ workspaces/*/logs/
 workspaces/*/events/
 workspaces/*/orchestrator/
 workspaces/*/requirements/
+# The fully-mocked showcase build lives in its own repository
+# (github.com/SuryaMuruganMS/MockedAXIOM) — keep it out of this one.
+MockedAXIOM/
+
+# Runtime-generated per-operator databases and workspace trees
+workspaces/
+data/*.db
+data/users/

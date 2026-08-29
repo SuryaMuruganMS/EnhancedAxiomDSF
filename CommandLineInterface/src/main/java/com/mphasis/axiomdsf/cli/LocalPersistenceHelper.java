@@ -155,7 +155,7 @@ public class LocalPersistenceHelper {
     // ─────────────────────────────────────────────
 
     /**
-     * Write agent execution log (Copilot CLI output) to logs/ folder.
+     * Write agent execution log (Claude CLI output) to logs/ folder.
      */
     public void writeAgentLog(int workspaceId, String agentName, int agentSequence,
                               String cliOutput, long elapsedSeconds, int exitCode) {
